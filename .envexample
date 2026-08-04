@@ -1,0 +1,3 @@
+ENDPOINT_URL = "https://myapi.url.com/Api/GetOrderInfo"
+BEARER_TOKEN = "my_bearer_token"
+NIT = "0000000000"
