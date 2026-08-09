@@ -15,9 +15,8 @@ BEARER_TOKEN = os.environ.get("BEARER_TOKEN")
 NIT = os.environ.get("NIT")
 
 # Raw downloads live in `data/` at the project root, outside `notebooks/` and `src/`.
-DATA_DIR = Path(os.environ.get("DATA_DIR", PROJECT_ROOT / "data"))
+RAW_DATA_DIR = Path(os.environ.get("RAW_DATA_DIR", PROJECT_ROOT / "data" / "raw"))
 REQUEST_TIMEOUT = int(os.environ.get("REQUEST_TIMEOUT", "180"))
 
-# Raw downloads live in `data/` at the project root, outside `notebooks/` and `src/`.
-DATA_DIR = Path(os.environ.get("DATA_DIR", PROJECT_ROOT / "data"))
-REQUEST_TIMEOUT = int(os.environ.get("REQUEST_TIMEOUT", "180"))
+# Cleaned data lives in `data/` at the project root, outside `notebooks/` and `src/`.
+CLEAN_DATA_DIR = Path(os.environ.get("CLEAN_DATA_DIR", PROJECT_ROOT / "data" / "clean"))

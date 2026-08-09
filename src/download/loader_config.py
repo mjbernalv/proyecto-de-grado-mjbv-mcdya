@@ -9,7 +9,7 @@ class LoaderConfig:
     endpoint_url: str
     bearer_token: str
     nit: str
-    data_dir: Path = env.DATA_DIR
+    data_dir: Path = env.RAW_DATA_DIR
     timeout: int = env.REQUEST_TIMEOUT
 
     @classmethod
@@ -31,5 +31,5 @@ class LoaderConfig:
             endpoint_url=values["ENDPOINT_URL"],
             bearer_token=values["BEARER_TOKEN"],
             nit=values["NIT"],
-            data_dir=Path(data_dir) if data_dir else env.DATA_DIR,
+            data_dir=Path(data_dir) if data_dir else env.RAW_DATA_DIR,
         )

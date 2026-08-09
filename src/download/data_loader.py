@@ -63,7 +63,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--data-dir",
         type=Path,
-        help=f"Directory for the output CSV (defaults to {env.DATA_DIR}).",
+        help=f"Directory for the output CSV (defaults to {env.RAW_DATA_DIR}).",
     )
     return parser.parse_args(argv)
 
