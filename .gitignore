@@ -72,3 +72,15 @@ CLAUDE.md
 
 # Data
 data/
+
+# Modelling artefacts and experiment tracking.
+# Anclados a la raíz con "/": sin la barra inicial, "models/" también ocultaría
+# el paquete src/models/, que sí debe versionarse.
+/models/
+/mlruns.db
+/mlruns/
+/mlartifacts/
+/.mlflow-tmp/
+.optuna/
+catboost_info/
+lightning_logs/

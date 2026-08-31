@@ -20,3 +20,17 @@ REQUEST_TIMEOUT = int(os.environ.get("REQUEST_TIMEOUT", "180"))
 
 # Cleaned data lives in `data/` at the project root, outside `notebooks/` and `src/`.
 CLEAN_DATA_DIR = Path(os.environ.get("CLEAN_DATA_DIR", PROJECT_ROOT / "data" / "clean"))
+
+# Feature matrix, dictionary and scaling statistics written by the feature-engineering notebook.
+FEATURES_DIR = Path(os.environ.get("FEATURES_DIR", PROJECT_ROOT / "data" / "features"))
+
+# Exogenous series (TRM downloaded automatically; IPC/EMM/ICC provided manually).
+EXTERNAL_DIR = Path(os.environ.get("EXTERNAL_DIR", PROJECT_ROOT / "data" / "external"))
+
+# Modelling artefacts: frozen estimators, Optuna storage and MLflow artefacts.
+MODELS_DIR = Path(os.environ.get("MODELS_DIR", PROJECT_ROOT / "models"))
+OPTUNA_STORAGE = os.environ.get("OPTUNA_STORAGE", f"sqlite:///{MODELS_DIR / 'optuna' / 'studies.db'}")
+
+# MLflow uses a SQLite backend so runs stay queryable and comparable across sessions.
+MLFLOW_TRACKING_URI = os.environ.get("MLFLOW_TRACKING_URI", f"sqlite:///{PROJECT_ROOT / 'mlruns.db'}")
+MLFLOW_ARTIFACTS_DIR = Path(os.environ.get("MLFLOW_ARTIFACTS_DIR", MODELS_DIR / "mlartifacts"))

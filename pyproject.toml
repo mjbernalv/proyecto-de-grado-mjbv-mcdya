@@ -6,15 +6,32 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "dotenv>=0.9.9",
+    "ipykernel>=7.3.0",
+    "joblib>=1.5.3",
+    "lightgbm>=4.7.0",
     "matplotlib>=3.11.1",
+    "mlflow>=3.13",
+    "neuralforecast>=3.2.1",
+    "optuna>=4.9.0",
     "pandas>=3.0.5",
+    "prophet>=1.4.0",
+    "pyarrow>=25.0.1",
     "requests>=2.34.2",
+    "scikit-learn>=1.9.0",
     "seaborn>=0.13.2",
+    "statsforecast>=2.0.3",
     "statsmodels>=0.14.6",
+    "torch>=2.13.0",
+    "tqdm>=4.70.0",
+    "xgboost>=3.2.0",
 ]
+
+[tool.uv]
+override-dependencies = ["pandas>=3.0.5", "pyarrow>=25.0.1"]
 
 [project.scripts]
 download-data = "src.download.data_loader:main"
+models = "src.models.run:main"
 
 [build-system]
 requires = ["hatchling"]
