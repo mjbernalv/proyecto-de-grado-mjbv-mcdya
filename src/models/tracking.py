@@ -13,7 +13,6 @@ def setup(experiment: str = EXPERIMENT) -> str:
     """
     Fija el backend SQLite y el experimento activo.
     """
-
     env.MLFLOW_ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
     mlflow.set_tracking_uri(TRACKING_URI)
     if mlflow.get_experiment_by_name(experiment) is None:
@@ -27,7 +26,6 @@ def run(name: str, *, nested: bool = False, tags: dict | None = None, params: di
     """
     Corrida de MLflow con las etiquetas comunes del proyecto ya puestas.
     """
-
     with mlflow.start_run(run_name=name, nested=nested) as active:
         mlflow.set_tags({"proyecto": "demanda-textil", "granularidad": "weekly",
                          **{key: str(value) for key, value in (tags or {}).items()}})
