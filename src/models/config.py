@@ -27,7 +27,7 @@ N_SPLITS = 5         # pliegues de validación cruzada de origen móvil
 MA_WINDOWS = (4, 8, 13)
 
 # Modelos estadísticos
-SEASON_STAT = 12                          # orden estacional de ETS y SARIMA
+SEASON_STAT = 13                          # orden estacional de ETS y SARIMA (trimestre = 13 semanas)
 EXOG = ["n_business_days", "trm"]         # exógenas de la matriz de características
 
 # MLflow
