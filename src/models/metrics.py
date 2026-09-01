@@ -10,10 +10,16 @@ import numpy as np
 EPS = 1e-12
 
 def mae(y: np.ndarray, yhat: np.ndarray) -> float:
+    """
+    Error absoluto medio.
+    """
     return float(np.mean(np.abs(y - yhat)))
 
 
 def rmse(y: np.ndarray, yhat: np.ndarray) -> float:
+    """
+    Error cuadrático medio (raíz).
+    """
     return float(np.sqrt(np.mean((y - yhat) ** 2)))
 
 
