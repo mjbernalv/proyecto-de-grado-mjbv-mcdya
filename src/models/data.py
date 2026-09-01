@@ -51,7 +51,7 @@ def build(horizon: int, panel: pd.DataFrame | None = None) -> pd.DataFrame:
     Columnas añadidas, todas con información disponible en `t - horizon`:
       `lag_h`       demanda del origen del pronóstico
       `lag_season`  misma semana del año anterior
-      `ma_w`        media de las `w` semanas que terminan en el origen
+      `moving_average_w`  media de las `w` semanas que terminan en el origen
     """
     panel = load_panel() if panel is None else panel
     out = panel.copy()
@@ -62,7 +62,7 @@ def build(horizon: int, panel: pd.DataFrame | None = None) -> pd.DataFrame:
     out["lag_h"] = origin
     out["lag_season"] = out.groupby(PROCESS, observed=True)[TARGET].shift(SEASON)
     for window in MA_WINDOWS:
-        out[f"ma_{window}"] = origin.groupby(groups, observed=True).transform(
+        out[f"moving_average_{window}"] = origin.groupby(groups, observed=True).transform(
             lambda serie, w=window: serie.rolling(w).mean()
         )
 
