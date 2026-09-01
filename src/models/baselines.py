@@ -74,7 +74,7 @@ class MovingAverage(BaseForecaster):
         self.name = f"moving_average_{window}"
 
     def _predict(self, future: pd.DataFrame) -> np.ndarray:
-        return future[f"ma_{self.window}"].to_numpy(dtype=float)
+        return future[f"moving_average_{self.window}"].to_numpy(dtype=float)
 
 
 BASELINES = {
