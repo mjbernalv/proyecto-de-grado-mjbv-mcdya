@@ -13,6 +13,7 @@ from src.models.config import HORIZONS, MODELS_DIR, N_SPLITS, PERIOD, PROCESS, T
 from src.models import baselines, data, metrics, splits, statistical, tracking
 from src.models.statistical import STATISTICAL
 from src.models.baselines import BASELINES
+from src.models.base import BaseForecaster
 from src.config.logger import logger
 import pandas as pd
 import argparse
@@ -20,13 +21,22 @@ import argparse
 MODELS = {**BASELINES, **STATISTICAL}
 
 
-def predict(name: str, train: pd.DataFrame, future: pd.DataFrame, horizon: int):
+def build(name: str, horizon: int, **params) -> BaseForecaster:
     """
-    Despacha al baseline o al modelo estadístico que corresponda.
+    Instancia el modelo que corresponda al nombre, sin ajustar.
     """
     if name in BASELINES:
-        return baselines.predict(name, train, future)
-    return statistical.predict(name, train, future, horizon)
+        return baselines.build(name, horizon, **params)
+    if name in STATISTICAL:
+        return statistical.build(name, horizon, **params)
+    raise KeyError(f"Modelo '{name}' desconocido. Disponibles: {list(MODELS)}.")
+
+
+def predict(name: str, train: pd.DataFrame, future: pd.DataFrame, horizon: int):
+    """
+    Ajusta el modelo sobre `train` y pronostica `future`.
+    """
+    return build(name, horizon).fit(train).predict(future)
 
 
 def family(name: str) -> str:
