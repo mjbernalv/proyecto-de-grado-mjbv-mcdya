@@ -1,6 +1,5 @@
 """
-Orquestación del banco de baselines y CLI (`uv run models ...`).
-
+Orquestación del banco de modelos y CLI (`uv run models ...`).
     uv run models splits                 imprime la partición y los pliegues
     uv run models baselines              valida todos los baselines y registra en MLflow
     uv run models statistical            valida los modelos estadísticos
@@ -44,8 +43,7 @@ def family(name: str) -> str:
 
 
 # Validación cruzada
-def cross_validate(name: str, horizon: int, frame: pd.DataFrame | None = None,
-                   n_splits: int = N_SPLITS) -> pd.DataFrame:
+def cross_validate(name: str, horizon: int, frame: pd.DataFrame | None = None, n_splits: int = N_SPLITS) -> pd.DataFrame:
     """
     Predicciones de un modelo en cada pliegue: Period, Proceso, units, pred, fold.
     """
