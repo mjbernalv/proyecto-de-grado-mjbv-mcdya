@@ -73,6 +73,35 @@ def test_predictions(name: str, horizon: int, frame: pd.DataFrame | None = None)
     )
 
 
+def per_process_metrics(names, horizon: int, frame: pd.DataFrame | None = None,
+                        n_splits: int = N_SPLITS) -> tuple[dict, pd.DataFrame]:
+    """
+    Valida varios modelos y desglosa sus métricas por proceso.
+
+    Devuelve las predicciones de cada modelo —para poder graficarlas después sin repetir la
+    validación cruzada— y una tabla larga sin la fila agregada, que es la que permite elegir
+    un ganador distinto en cada proceso.
+    """
+    frame = data.build(horizon) if frame is None else frame
+
+    predictions, blocks = {}, []
+    for name in names:
+        predictions[name] = cross_validate(name, horizon, frame, n_splits)
+        scores = metrics.evaluate_by_process(predictions[name], predictions[name]["pred"])
+        blocks.append(scores[scores["ambito"] != "TOTAL"].assign(modelo=name))
+
+    return predictions, pd.concat(blocks, ignore_index=True)
+
+
+def best_by_process(scores: pd.DataFrame, metric: str = "wmape") -> pd.Series:
+    """
+    Modelo de menor error en cada proceso, a partir de la tabla de `per_process_metrics`.
+    """
+    return (scores.sort_values(metric)
+            .groupby("ambito", observed=True)["modelo"]
+            .first())
+
+
 def fold_metrics(predictions: pd.DataFrame) -> pd.DataFrame:
     """
     Métricas por pliegue a partir de las predicciones.
