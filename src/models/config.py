@@ -27,9 +27,17 @@ N_SPLITS = 5         # pliegues de validación cruzada de origen móvil
 # Baselines
 MA_WINDOWS = (4, 8, 13)
 
+# Aprendizaje automático
+SEED = 42
+FEATURES = ["lag_h", "lag_season"] + [f"moving_average_{w}" for w in MA_WINDOWS]
+N_TRIALS = 30        # ensayos de Optuna por modelo y horizonte
+
 # Modelos estadísticos
 SEASON_STAT = 13                          # orden estacional de ETS y SARIMA (trimestre = 13 semanas)
 EXOG = ["n_business_days", "trm"]         # exógenas de la matriz de características
+
+# Prophet
+HOLIDAY_YEARS = range(2015, 2028)   # rango cubierto por el calendario de festivos
 
 # MLflow
 EXPERIMENT = "demand-forecast-weekly"

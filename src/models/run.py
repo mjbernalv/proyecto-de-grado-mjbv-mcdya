@@ -3,21 +3,23 @@ Orquestación del banco de modelos y CLI (`uv run models ...`).
     uv run models splits                 imprime la partición y los pliegues
     uv run models baselines              valida todos los baselines y registra en MLflow
     uv run models statistical            valida los modelos estadísticos
+    uv run models ml                     valida los modelos de aprendizaje automático
     uv run models baselines --test       añade la evaluación sobre el bloque de prueba
     uv run models report                 tabla comparativa leída de MLflow
 """
 from __future__ import annotations
 
 from src.models.config import HORIZONS, MODELS_DIR, N_SPLITS, PERIOD, PROCESS, SPLIT_RATIOS, START_DATES, TARGET
-from src.models import baselines, data, metrics, splits, statistical, tracking
+from src.models import baselines, data, metrics, ml, splits, statistical, tracking
 from src.models.statistical import STATISTICAL
 from src.models.baselines import BASELINES
 from src.models.base import BaseForecaster
 from src.config.logger import logger
+from src.models.ml import ML
 import pandas as pd
 import argparse
 
-MODELS = {**BASELINES, **STATISTICAL}
+MODELS = {**BASELINES, **STATISTICAL, **ML}
 
 
 def build(name: str, horizon: int, **params) -> BaseForecaster:
@@ -28,6 +30,8 @@ def build(name: str, horizon: int, **params) -> BaseForecaster:
         return baselines.build(name, horizon, **params)
     if name in STATISTICAL:
         return statistical.build(name, horizon, **params)
+    if name in ML:
+        return ml.build(name, horizon, **params)
     raise KeyError(f"Modelo '{name}' desconocido. Disponibles: {list(MODELS)}.")
 
 
@@ -39,7 +43,11 @@ def predict(name: str, train: pd.DataFrame, future: pd.DataFrame, horizon: int):
 
 
 def family(name: str) -> str:
-    return "baseline" if name in BASELINES else "statistical"
+    if name in BASELINES:
+        return "baseline"
+    if name in STATISTICAL:
+        return "statistical"
+    return "ml"
 
 
 # Validación cruzada
@@ -173,7 +181,7 @@ def main() -> None:
     show = commands.add_parser("splits", help="Imprime la partición y los pliegues.")
     show.add_argument("--horizon", type=int, default=HORIZONS[0])
 
-    for command, familia in (("baselines", BASELINES), ("statistical", STATISTICAL)):
+    for command, familia in (("baselines", BASELINES), ("statistical", STATISTICAL), ("ml", ML)):
         bench = commands.add_parser(command, help=f"Valida {command} y registra en MLflow.")
         bench.add_argument("--horizons", type=int, nargs="+", default=list(HORIZONS))
         bench.add_argument("--models", nargs="+", choices=list(familia), default=list(familia))
@@ -186,7 +194,7 @@ def main() -> None:
     if args.command == "splits":
         print(splits.describe(data.build(args.horizon)).to_string(index=False))
 
-    elif args.command in ("baselines", "statistical"):
+    elif args.command in ("baselines", "statistical", "ml"):
         table = run_models(args.horizons, args.models, test=args.test, log=not args.no_log)
         print(table.to_string(index=False))
         MODELS_DIR.mkdir(parents=True, exist_ok=True)

@@ -2799,6 +2799,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "dotenv" },
+    { name = "holidays" },
     { name = "ipykernel" },
     { name = "joblib" },
     { name = "lightgbm" },
@@ -2823,6 +2824,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "dotenv", specifier = ">=0.9.9" },
+    { name = "holidays", specifier = ">=0.103" },
     { name = "ipykernel", specifier = ">=7.3.0" },
     { name = "joblib", specifier = ">=1.5.3" },
     { name = "lightgbm", specifier = ">=4.7.0" },

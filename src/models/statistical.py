@@ -2,16 +2,20 @@
 Modelos estadísticos univariados: una serie por proceso. Incluye:
     - ExponentialSmoothing: SES, Holt o Holt-Winters según `variant`.
     - Sarima: SARIMA, o SARIMAX si `use_exog`.
+    - Prophet: modelo aditivo con tendencia, estacionalidad anual y festivos colombianos.
 """
 from __future__ import annotations
 
 from src.models.config import (
-    EXOG, FEATURES_DIR, FREQ, PERIOD, PROCESS, PROCESSES, SEASON, SEASON_STAT, TARGET
+    EXOG, FEATURES_DIR, FREQ, PERIOD, PROCESS, PROCESSES, SEASON,
+    SEASON_STAT, TARGET
 )
 from statsmodels.tsa.exponential_smoothing.ets import ETSModel
 from statsmodels.tsa.statespace.sarimax import SARIMAX
+from src.utils.date_utils import holiday_frame
 from statsforecast.models import AutoARIMA
 from src.models.base import BaseForecaster
+from prophet import Prophet as _Prophet
 from src.models import data, splits
 from functools import partial
 import pandas as pd
@@ -189,11 +193,6 @@ class Sarima(_Univariate):
     def reset_caches(cls) -> None:
         """
         Vacía órdenes, exógenas y ajustes de diagnóstico.
-
-        Hay que llamarla si cambia `START_DATES` o `SPLIT_RATIOS` en mitad de una sesión:
-        las cachés están indexadas por estacionalidad y horizonte, no por la partición, así
-        que de lo contrario se reutilizarían órdenes buscados sobre otro bloque de
-        entrenamiento.
         """
         cls._ORDER_CACHE.clear()
         cls._EXOG_CACHE.clear()
@@ -329,6 +328,44 @@ class Sarima(_Univariate):
         return pd.DataFrame(rows)
 
 
+class Prophet(_Univariate):
+    """
+    Modelo aditivo de Prophet.
+    """
+    name = "prophet"
+
+    def __init__(self, horizon: int = 1, holidays: bool = True, **params):
+        super().__init__(horizon=horizon, **params)
+        self.holidays = holidays
+
+    def _model(self) -> _Prophet:
+        model = _Prophet(
+            growth=self.params.get("growth", "linear"),
+            yearly_seasonality=self.params.get("yearly_seasonality", True),
+            weekly_seasonality=False,          # la serie ya es semanal
+            daily_seasonality=False,
+            seasonality_mode="additive",       # el panel tiene semanas en cero
+            changepoint_prior_scale=self.params.get("changepoint_prior_scale", 0.05),
+            seasonality_prior_scale=self.params.get("seasonality_prior_scale", 10.0),
+            holidays=holiday_frame() if self.holidays else None,
+        )
+        return model
+
+    def _predict(self, future: pd.DataFrame) -> np.ndarray:
+        predictions = {}
+        for process in PROCESSES:
+            full, start = self._history(future, process)
+            values = []
+            for step in range(len(full) - start):
+                origin = start + step - self.horizon + 1
+                history = pd.DataFrame({"ds": full.index[:origin], "y": full.iloc[:origin].to_numpy()})
+                fitted = self._model().fit(history)
+                horizon_frame = pd.DataFrame({"ds": full.index[origin:origin + self.horizon]})
+                values.append(fitted.predict(horizon_frame)["yhat"].iloc[-1])
+            predictions[process] = pd.Series(values, index=full.index[start:])
+        return self._align(predictions, future)
+
+
 STATISTICAL = {
     "ses": partial(ExponentialSmoothing, variant="ses"),
     "holt": partial(ExponentialSmoothing, variant="holt"),
@@ -337,6 +374,8 @@ STATISTICAL = {
     "sarimax": partial(Sarima, use_exog=True),
     "holt_winters_52": partial(ExponentialSmoothing, variant="holt_winters", season=SEASON),
     "sarima_52": partial(Sarima, season=SEASON),
+    "prophet": Prophet,
+    "prophet_sin_festivos": partial(Prophet, holidays=False),
 }
 
 
