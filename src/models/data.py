@@ -4,8 +4,7 @@ Carga del panel semanal y construcción de las entradas de los baselines.
 from __future__ import annotations
 
 from src.models.config import (
-    CLEAN_DIR, FEATURES_DIR, FREQ, MA_WINDOWS, PERIOD, 
-    PROCESS, PROCESSES, SEASON, TARGET, TRAIN_END
+    CLEAN_DIR, FREQ, MA_WINDOWS, PERIOD, PROCESS, PROCESSES, SEASON, TARGET
 )
 import pandas as pd
 

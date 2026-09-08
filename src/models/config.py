@@ -19,8 +19,9 @@ SEASON = 52          # ciclo estacional en semanas
 HORIZONS = (1, 4, 8) # semanas por delante que se pronostican
 
 # Partición
-TRAIN_END = pd.Timestamp("2024-03-11")
-TEST_PERIODS = 52    # últimas semanas reservadas para la prueba final
+START_DATES: dict[str, str] = {}
+SPLIT_RATIOS = (0.80, 0.10, 0.10)
+
 N_SPLITS = 5         # pliegues de validación cruzada de origen móvil
 
 # Baselines

@@ -8,7 +8,7 @@ Orquestación del banco de modelos y CLI (`uv run models ...`).
 """
 from __future__ import annotations
 
-from src.models.config import HORIZONS, MODELS_DIR, N_SPLITS, PERIOD, PROCESS, TARGET, TEST_PERIODS, TRAIN_END
+from src.models.config import HORIZONS, MODELS_DIR, N_SPLITS, PERIOD, PROCESS, SPLIT_RATIOS, START_DATES, TARGET
 from src.models import baselines, data, metrics, splits, statistical, tracking
 from src.models.statistical import STATISTICAL
 from src.models.baselines import BASELINES
@@ -154,7 +154,7 @@ def _log(name: str, horizon: int, per_fold: pd.DataFrame, average: dict,
     """
     tags = {"modelo": name, "horizonte": horizon, "familia": family(name), "data_stamp": stamp}
     params = {"modelo": name, "horizonte": horizon, "n_splits": len(per_fold),
-              "train_end": TRAIN_END.date(), "test_periods": TEST_PERIODS}
+              "split_ratios": SPLIT_RATIOS, "start_dates": START_DATES or "completa"}
 
     with tracking.run(f"{name}-h{horizon}", tags=tags, params=params):
         for fold in per_fold.to_dict("records"):

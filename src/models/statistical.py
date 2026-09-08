@@ -6,14 +6,13 @@ Modelos estadísticos univariados: una serie por proceso. Incluye:
 from __future__ import annotations
 
 from src.models.config import (
-    EXOG, FEATURES_DIR, FREQ, PERIOD, PROCESS, PROCESSES, SEASON, SEASON_STAT,
-    TARGET, TRAIN_END
+    EXOG, FEATURES_DIR, FREQ, PERIOD, PROCESS, PROCESSES, SEASON, SEASON_STAT, TARGET
 )
 from statsmodels.tsa.exponential_smoothing.ets import ETSModel
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 from statsforecast.models import AutoARIMA
 from src.models.base import BaseForecaster
-from src.models import data
+from src.models import data, splits
 from functools import partial
 import pandas as pd
 import numpy as np
@@ -44,8 +43,7 @@ class _Univariate(BaseForecaster):
         Bloque de entrenamiento sobre la misma malla que usa la validación cruzada, para
         que órdenes, configuraciones y AICc se estimen todos sobre la misma muestra.
         """
-        frame = data.build(1)
-        return frame[frame[PERIOD] <= TRAIN_END]
+        return splits.split(data.build(1))["train"]
 
     @staticmethod
     def _align(predictions: dict, future: pd.DataFrame) -> np.ndarray:
@@ -186,6 +184,20 @@ class Sarima(_Univariate):
         self.season = season
         self.use_exog = use_exog
         self.name = "sarimax" if use_exog else "sarima"
+
+    @classmethod
+    def reset_caches(cls) -> None:
+        """
+        Vacía órdenes, exógenas y ajustes de diagnóstico.
+
+        Hay que llamarla si cambia `START_DATES` o `SPLIT_RATIOS` en mitad de una sesión:
+        las cachés están indexadas por estacionalidad y horizonte, no por la partición, así
+        que de lo contrario se reutilizarían órdenes buscados sobre otro bloque de
+        entrenamiento.
+        """
+        cls._ORDER_CACHE.clear()
+        cls._EXOG_CACHE.clear()
+        cls._FIT_CACHE.clear()
 
     @classmethod
     def exog_frame(cls, horizon: int) -> pd.DataFrame:
