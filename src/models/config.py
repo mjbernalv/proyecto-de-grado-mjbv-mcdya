@@ -22,6 +22,12 @@ HORIZONS = (1, 4, 8) # semanas por delante que se pronostican
 START_DATES: dict[str, str] = {}
 SPLIT_RATIOS = (0.80, 0.10, 0.10)
 
+# Escenarios de historia de entrenamiento.
+HISTORY_STARTS: dict[str, str | None] = {
+    "completa": None,
+    "2023": "2023-01-02",
+}
+
 N_SPLITS = 5         # pliegues de validación cruzada de origen móvil
 
 # Baselines
@@ -38,6 +44,13 @@ EXOG = ["n_business_days", "trm"]         # exógenas de la matriz de caracterí
 
 # Prophet
 HOLIDAY_YEARS = range(2015, 2028)   # rango cubierto por el calendario de festivos
+
+# Aprendizaje profundo
+INPUT_SIZE = 52      # ventana deslizante que ve la red, en semanas
+MAX_STEPS = 500      # pasos de entrenamiento como máximo
+VAL_SIZE = 26        # semanas finales del entrenamiento reservadas para early stopping
+PATIENCE = 10        # comprobaciones sin mejora antes de detener
+CHECK_STEPS = 25     # cada cuántos pasos se evalúa la validación
 
 # MLflow
 EXPERIMENT = "demand-forecast-weekly"

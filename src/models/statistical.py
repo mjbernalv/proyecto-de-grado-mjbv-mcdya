@@ -42,12 +42,12 @@ class _Univariate(BaseForecaster):
         return values.astype(float).sort_index().asfreq(FREQ)
 
     @classmethod
-    def train_block(cls) -> pd.DataFrame:
+    def train_block(cls, start: str | None = None) -> pd.DataFrame:
         """
         Bloque de entrenamiento sobre la misma malla que usa la validación cruzada, para
         que órdenes, configuraciones y AICc se estimen todos sobre la misma muestra.
         """
-        return splits.split(data.build(1))["train"]
+        return splits.split(data.build(1), start=start)["train"]
 
     @staticmethod
     def _align(predictions: dict, future: pd.DataFrame) -> np.ndarray:
@@ -154,11 +154,11 @@ class ExponentialSmoothing(_Univariate):
         return " + ".join(parts)
 
     @classmethod
-    def selection_table(cls, season: int = SEASON_STAT) -> pd.DataFrame:
+    def selection_table(cls, season: int = SEASON_STAT, start: str | None = None) -> pd.DataFrame:
         """
         AICc de cada configuración sobre el entrenamiento, marcando la elegida.
         """
-        train = cls.train_block()
+        train = cls.train_block(start)
 
         rows = []
         for process in PROCESSES:
@@ -219,24 +219,26 @@ class Sarima(_Univariate):
         return frame.reindex(index)
 
     @classmethod
-    def orders(cls, season: int = SEASON_STAT) -> dict:
+    def orders(cls, season: int = SEASON_STAT, start: str | None = None) -> dict:
         """
         Órdenes SARIMA por proceso, elegidos con auto ARIMA sobre el entrenamiento.
         """
-        if season not in cls._ORDER_CACHE:
-            train = cls.train_block()
+        key = (season, start)
+        if key not in cls._ORDER_CACHE:
+            train = cls.train_block(start)
             found = {}
             for process in PROCESSES:
                 arma = (AutoARIMA(season_length=season)
                         .fit(cls.series(train, process).to_numpy()).model_["arma"])
                 p, q, P, Q, _, d, D = arma
                 found[process] = ((p, d, q), (P, D, Q, season))
-            cls._ORDER_CACHE[season] = found
-        return cls._ORDER_CACHE[season]
+            cls._ORDER_CACHE[key] = found
+        return cls._ORDER_CACHE[key]
 
     @staticmethod
     def _model(y: pd.Series, exog: pd.DataFrame | None, order, seasonal_order) -> SARIMAX:
-        return SARIMAX(y, exog=exog, order=order, seasonal_order=seasonal_order)
+        trend = "c" if order[1] == 0 and seasonal_order[1] == 0 else None
+        return SARIMAX(y, exog=exog, order=order, seasonal_order=seasonal_order, trend=trend)
 
     @staticmethod
     def _slice(exog: pd.DataFrame | None, start: int, stop: int) -> pd.DataFrame | None:
@@ -254,7 +256,7 @@ class Sarima(_Univariate):
 
     def _fit(self, train: pd.DataFrame) -> None:
         super()._fit(train)
-        self._orders = self.orders(self.season)
+        self._orders = self.orders(self.season, self.start)
         self._params = {}
 
         for process in PROCESSES:
@@ -293,31 +295,32 @@ class Sarima(_Univariate):
 
     # Diagnóstico
     @classmethod
-    def diagnostic_fit(cls, process: str, season: int = SEASON_STAT, use_exog: bool = False):
+    def diagnostic_fit(cls, process: str, season: int = SEASON_STAT, use_exog: bool = False,
+                       start: str | None = None):
         """
         Ajuste sobre el bloque de entrenamiento completo, para el análisis de residuales.
         """
-        key = (process, season, use_exog)
+        key = (process, season, use_exog, start)
         if key not in cls._FIT_CACHE:
-            y = cls.series(cls.train_block(), process)
+            y = cls.series(cls.train_block(start), process)
             exog = None
             if use_exog:
                 exog = cls._exog_series(1, process, y.index)
                 y, exog = y[exog.notna().all(axis=1)], exog.dropna()
-            order, seasonal_order = cls.orders(season)[process]
+            order, seasonal_order = cls.orders(season, start)[process]
             cls._FIT_CACHE[key] = cls._model(y, exog, order, seasonal_order).fit(disp=False)
         return cls._FIT_CACHE[key]
 
     @classmethod
-    def residual_tests(cls, season: int = SEASON_STAT) -> pd.DataFrame:
+    def residual_tests(cls, season: int = SEASON_STAT, start: str | None = None) -> pd.DataFrame:
         """
         Ljung-Box, Jarque-Bera y homocedasticidad de los residuales de SARIMA y SARIMAX.
         """
         rows = []
         for name, use_exog in (("sarima", False), ("sarimax", True)):
             for process in PROCESSES:
-                fitted = cls.diagnostic_fit(process, season, use_exog)
-                order, seasonal_order = cls.orders(season)[process]
+                fitted = cls.diagnostic_fit(process, season, use_exog, start)
+                order, seasonal_order = cls.orders(season, start)[process]
                 rows.append({
                     "proceso": process, "modelo": name,
                     "orden": f"{order}{seasonal_order}", "aicc": fitted.aicc,

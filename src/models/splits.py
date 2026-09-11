@@ -25,6 +25,19 @@ def trim(frame: pd.DataFrame) -> pd.DataFrame:
     return frame[keep].reset_index(drop=True)
 
 
+def clip(frame: pd.DataFrame, start: str | pd.Timestamp | None = None) -> pd.DataFrame:
+    """
+    Recorta el frame a las semanas desde `start`.
+    """
+    if start is None:
+        return frame
+
+    clipped = frame[frame[PERIOD] >= pd.Timestamp(start)].reset_index(drop=True)
+    if clipped.empty:
+        raise ValueError(f"No queda ninguna semana de entrenamiento desde {pd.Timestamp(start).date()}.")
+    return clipped
+
+
 def _cuts(periods: np.ndarray, ratios: tuple[float, float, float]) -> tuple:
     """
     Últimas fechas de entrenamiento y de validación para una serie de períodos ordenados.
@@ -45,7 +58,8 @@ def _cuts(periods: np.ndarray, ratios: tuple[float, float, float]) -> tuple:
     return periods[n_train - 1], periods[n_train + n_valid - 1]
 
 
-def split(frame: pd.DataFrame, ratios: tuple[float, float, float] = SPLIT_RATIOS) -> dict:
+def split(frame: pd.DataFrame, ratios: tuple[float, float, float] = SPLIT_RATIOS,
+          start: str | pd.Timestamp | None = None) -> dict:
     """
     Divide el panel en train / validation / test por proporciones, dentro de cada proceso.
     """
@@ -58,7 +72,7 @@ def split(frame: pd.DataFrame, ratios: tuple[float, float, float] = SPLIT_RATIOS
     for _, group in frame.groupby(PROCESS, observed=True):
         periods = np.sort(group[PERIOD].unique())
         train_end, valid_end = _cuts(periods, ratios)
-        blocks["train"].append(group[group[PERIOD] <= train_end])
+        blocks["train"].append(clip(group[group[PERIOD] <= train_end], start))
         blocks["validation"].append(group[group[PERIOD].between(train_end, valid_end, inclusive="right")])
         blocks["test"].append(group[group[PERIOD] > valid_end])
 
@@ -67,7 +81,8 @@ def split(frame: pd.DataFrame, ratios: tuple[float, float, float] = SPLIT_RATIOS
 
 
 def cv_folds(frame: pd.DataFrame, n_splits: int = N_SPLITS,
-             ratios: tuple[float, float, float] = SPLIT_RATIOS) -> list[tuple]:
+             ratios: tuple[float, float, float] = SPLIT_RATIOS,
+             start: str | pd.Timestamp | None = None) -> list[tuple]:
     """
     Pliegues de ventana expansiva: la validación de cada proceso se parte en `n_splits`
     tramos consecutivos y cada uno se valida entrenando con todo lo anterior de ese proceso.
@@ -85,9 +100,9 @@ def cv_folds(frame: pd.DataFrame, n_splits: int = N_SPLITS,
             )
         history = frame[frame[PROCESS] == process]
         for index, block in enumerate(np.array_split(periods, n_splits)):
-            start, end = block[0], block[-1]
-            folds[index][0].append(history[history[PERIOD] < start])
-            folds[index][1].append(history[history[PERIOD].between(start, end)])
+            first, last = block[0], block[-1]
+            folds[index][0].append(clip(history[history[PERIOD] < first], start))
+            folds[index][1].append(history[history[PERIOD].between(first, last)])
 
     return [
         (pd.concat(train).sort_values([PROCESS, PERIOD]).reset_index(drop=True),
@@ -97,12 +112,13 @@ def cv_folds(frame: pd.DataFrame, n_splits: int = N_SPLITS,
 
 
 def describe(frame: pd.DataFrame, n_splits: int = N_SPLITS,
-             ratios: tuple[float, float, float] = SPLIT_RATIOS) -> pd.DataFrame:
+             ratios: tuple[float, float, float] = SPLIT_RATIOS,
+             start: str | pd.Timestamp | None = None) -> pd.DataFrame:
     """
     Tabla legible de la partición —una fila por bloque y proceso— y de los pliegues.
     """
     rows = []
-    for name, part in split(frame, ratios).items():
+    for name, part in split(frame, ratios, start).items():
         for process, group in part.groupby(PROCESS, observed=True):
             rows.append({
                 "bloque": name, "proceso": process,
@@ -110,7 +126,7 @@ def describe(frame: pd.DataFrame, n_splits: int = N_SPLITS,
                 "semanas": group[PERIOD].nunique(), "filas": len(group),
             })
 
-    for index, (train, valid) in enumerate(cv_folds(frame, n_splits, ratios), start=1):
+    for index, (train, valid) in enumerate(cv_folds(frame, n_splits, ratios, start), start=1):
         rows.append({
             "bloque": f"pliegue {index}", "proceso": "(todos)",
             "desde": valid[PERIOD].min().date(), "hasta": valid[PERIOD].max().date(),

@@ -28,8 +28,9 @@ class BaseForecaster(ABC):
     family: str = "baseline"
     non_negative: bool = False
 
-    def __init__(self, horizon: int = 1, **params):
+    def __init__(self, horizon: int = 1, start: str | None = None, **params):
         self.horizon = horizon
+        self.start = start   # escenario de historia: primera semana con la que se entrena
         self.params = params
         self._means: pd.Series | None = None
         self._fitted = False
