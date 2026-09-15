@@ -54,12 +54,18 @@ def results(experiment: str = EXPERIMENT) -> pd.DataFrame:
     if "tags.mlflow.parentRunId" in runs.columns:
         runs = runs[runs["tags.mlflow.parentRunId"].isna()]
     runs = runs.dropna(subset=["metrics.cv_wmape"])
-    runs = (runs.sort_values("start_time", ascending=False)
-                .drop_duplicates(subset=["tags.modelo", "tags.horizonte"]))
 
-    columns = ["tags.modelo", "tags.horizonte", "tags.familia", "metrics.cv_wmape",
-               "metrics.cv_mape", "metrics.cv_smape", "metrics.cv_mae", "metrics.cv_rmse",
-               "metrics.test_wmape", "tags.data_stamp", "run_id"]
+    for tag, default in (("tags.historia", "completa"), ("tags.entradas", "panel")):
+        column = runs[tag] if tag in runs.columns else pd.Series(index=runs.index, dtype=object)
+        runs = runs.assign(**{tag: column.fillna(default)})
+
+    runs = (runs.sort_values("start_time", ascending=False)
+                .drop_duplicates(subset=["tags.modelo", "tags.horizonte", "tags.historia",
+                                         "tags.entradas"]))
+
+    columns = ["tags.modelo", "tags.horizonte", "tags.historia", "tags.entradas", "tags.familia",
+               "metrics.cv_wmape", "metrics.cv_mape", "metrics.cv_smape", "metrics.cv_mae",
+               "metrics.cv_rmse", "metrics.test_wmape", "tags.data_stamp", "run_id"]
     table = runs[[column for column in columns if column in runs.columns]]
     table = table.rename(columns=lambda name: name.split(".", 1)[-1]).dropna(axis=1, how="all")
     return table.sort_values(["horizonte", "cv_wmape"]).reset_index(drop=True)
