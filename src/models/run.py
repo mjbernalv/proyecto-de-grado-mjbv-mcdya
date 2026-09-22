@@ -5,6 +5,9 @@ Orquestación del banco de modelos y CLI (`uv run models ...`).
     uv run models statistical            valida los modelos estadísticos
     uv run models ml                     valida los modelos de aprendizaje automático
     uv run models deep                   valida las redes de aprendizaje profundo
+    uv run models foundation             valida los modelos fundacionales preentrenados
+    uv run models hybrid                 valida los híbridos lineal + no lineal
+    uv run models ensemble               valida los ensambles de varios modelos
     uv run models baselines --test       añade la evaluación sobre el bloque de prueba
     uv run models statistical --history completa 2023
                                          corre el mismo banco con toda la historia y recortado
@@ -26,18 +29,22 @@ from src.models.config import (
     PROCESSES, SPLIT_RATIOS, START_DATES, TARGET
 )
 from src.models import (
-    baselines, data, deep, features, metrics, ml, selection, splits, statistical, tracking
+    baselines, data, deep, ensemble, features, foundation, hybrid, metrics, ml, selection,
+    splits, statistical, tracking
 )
 from src.models.statistical import STATISTICAL
 from src.models.baselines import BASELINES
+from src.models.ensemble import ENSEMBLES
 from src.models.base import BaseForecaster
 from src.config.logger import logger
+from src.models.foundation import FOUNDATION
+from src.models.hybrid import HYBRID
 from src.models.deep import DEEP
 from src.models.ml import ML
 import pandas as pd
 import argparse
 
-MODELS = {**BASELINES, **STATISTICAL, **ML, **DEEP}
+MODELS = {**BASELINES, **STATISTICAL, **ML, **DEEP, **FOUNDATION, **HYBRID, **ENSEMBLES}
 
 
 def build(name: str, horizon: int, start: str | None = None, **params) -> BaseForecaster:
@@ -53,6 +60,12 @@ def build(name: str, horizon: int, start: str | None = None, **params) -> BaseFo
         return ml.build(name, horizon, **params)
     if name in DEEP:
         return deep.build(name, horizon, **params)
+    if name in FOUNDATION:
+        return foundation.build(name, horizon, **params)
+    if name in HYBRID:
+        return hybrid.build(name, horizon, **params)
+    if name in ENSEMBLES:
+        return ensemble.build(name, horizon, **params)
     raise KeyError(f"Modelo '{name}' desconocido. Disponibles: {list(MODELS)}.")
 
 
@@ -69,7 +82,15 @@ def family(name: str) -> str:
         return "baseline"
     if name in STATISTICAL:
         return "statistical"
-    return "ml" if name in ML else "deep"
+    if name in ML:
+        return "ml"
+    if name in FOUNDATION:
+        return "foundation"
+    if name in HYBRID:
+        return "hibrido"
+    if name in ENSEMBLES:
+        return "ensamble"
+    return "deep"
 
 
 # Entradas: el panel de cinco columnas o la matriz de características
@@ -114,11 +135,21 @@ def check_inputs(names, inputs: str) -> None:
             "consumir la matriz. Córralos con --inputs panel, o use sus variantes directas."
         )
 
-    unsupported = [name for name in names if name not in ML and name not in DEEP]
+    unsupported = [name for name in names
+                  if name not in ML and name not in DEEP and name not in FOUNDATION]
     if unsupported:
         raise ValueError(
-            f"{unsupported} no consumen una matriz de diseño: los baselines y los modelos "
-            "estadísticos trabajan sobre la serie. Córralos con --inputs panel."
+            f"{unsupported} no consumen una matriz de diseño directamente: los baselines y los "
+            "estadísticos trabajan sobre la serie, y los híbridos y ensambles resuelven las "
+            "entradas de cada componente por su cuenta. Córralos con --inputs panel."
+        )
+
+    foundation_models = [name for name in names if name in FOUNDATION]
+    if foundation_models:
+        raise ValueError(
+            f"{foundation_models} son modelos fundacionales: como Chronos-Bolt solo ve la "
+            "historia del objetivo, no tendría qué hacer con las 175 columnas de la matriz. "
+            "Córralos con --inputs panel."
         )
 
     no_exog = [name for name in names if name in DEEP and name not in deep.SUPPORTS_EXOG]
@@ -244,8 +275,9 @@ def run_models(horizons=HORIZONS, models=None, *, n_splits: int = N_SPLITS,
             label = f"{name} h={horizon} historia={history} entradas={inputs}"
             settings = {**defaults, **params.get(name, {})}
             try:
-                per_fold = fold_metrics(cross_validate(name, horizon, frame, n_splits, start,
-                                                       cuts, **settings))
+                predictions = cross_validate(name, horizon, frame, n_splits, start, cuts,
+                                             **settings)
+                per_fold = fold_metrics(predictions)
             except Exception as error:   # un modelo que no converge no debe tumbar el banco
                 logger.error("%s falló: %s", label, error)
                 rows.append({"modelo": name, "horizonte": horizon, "historia": history,
@@ -260,6 +292,7 @@ def run_models(horizons=HORIZONS, models=None, *, n_splits: int = N_SPLITS,
                 scores = metrics.evaluate(prediction[TARGET], prediction["pred"])
 
             if log:
+                tracking.save_predictions(predictions, name, horizon, family(name), history, inputs)
                 _log(name, horizon, per_fold, average, scores, stamp, history, start, inputs)
 
             rows.append({"modelo": name, "horizonte": horizon, "historia": history,
@@ -289,7 +322,8 @@ def usable_on(names, inputs: str) -> list[str]:
         return list(names)
     return [name for name in names
             if not name.endswith("_recursive")
-            and not (name in DEEP and name not in deep.SUPPORTS_EXOG)]
+            and not (name in DEEP and name not in deep.SUPPORTS_EXOG)
+            and name not in FOUNDATION]
 
 
 def run_inputs(horizons=HORIZONS, models=None, sources=None, **options) -> pd.DataFrame:
@@ -376,7 +410,8 @@ def main() -> None:
                       help="Panel o matriz de características.")
 
     for command, familia in (("baselines", BASELINES), ("statistical", STATISTICAL),
-                             ("ml", ML), ("deep", DEEP)):
+                             ("ml", ML), ("deep", DEEP), ("foundation", FOUNDATION),
+                             ("hybrid", HYBRID), ("ensemble", ENSEMBLES)):
         bench = commands.add_parser(command, help=f"Valida {command} y registra en MLflow.")
         bench.add_argument("--horizons", type=int, nargs="+", default=list(HORIZONS))
         bench.add_argument("--models", nargs="+", choices=list(familia), default=list(familia))
@@ -396,6 +431,9 @@ def main() -> None:
     tune.add_argument("--inputs", nargs="+", choices=list(INPUTS), default=["panel"])
     tune.add_argument("--process", nargs="+", choices=list(PROCESSES), default=[None],
                       help="Un estudio por proceso en vez de uno compartido.")
+    tune.add_argument("--metric", nargs="+", choices=list(metrics.SELECTION_LOSSES),
+                      default=["wmape"],
+                      help="Criterio que minimiza la búsqueda; el reporte sigue siendo WMAPE.")
     tune.add_argument("--trials", type=int, default=N_TRIALS)
     tune.add_argument("--no-log", action="store_true", help="No registra en MLflow.")
 
@@ -410,7 +448,8 @@ def main() -> None:
         print(splits.describe(frame, start=history_start(args.history),
                               cuts=cuts).to_string(index=False))
 
-    elif args.command in ("baselines", "statistical", "ml", "deep"):
+    elif args.command in ("baselines", "statistical", "ml", "deep", "foundation",
+                         "hybrid", "ensemble"):
         sources = getattr(args, "inputs", ["panel"])
         tables = [run_histories(args.horizons, args.models, args.history,
                                 test=args.test, log=not args.no_log, inputs=source)
@@ -437,22 +476,25 @@ def main() -> None:
         for source in args.inputs:
             for history in args.history:
                 for process in args.process:
-                    for horizon in args.horizons:
-                        for name in args.models:
-                            study = tuning.tune(name, horizon, args.trials, history=history,
-                                                inputs=source, process=process,
-                                                log=not args.no_log)
-                            params, columns, settings = tuning.best(study)
-                            rows.append({"modelo": name, "horizonte": horizon,
-                                         "historia": history, "entradas": source,
-                                         "proceso": process or "(todos)",
-                                         "wmape": study.best_value,
-                                         "n_variables": len(columns) if columns else 0,
-                                         **settings, **params})
-                            logger.info("%s: mejor wmape=%.4f", tuning.study_name(
-                                name, horizon, history, source, process), study.best_value)
+                    for criterio in args.metric:
+                        for horizon in args.horizons:
+                            for name in args.models:
+                                study = tuning.tune(name, horizon, args.trials, history=history,
+                                                    inputs=source, process=process,
+                                                    metric=criterio, log=not args.no_log)
+                                params, columns, settings = tuning.best(study)
+                                rows.append({"modelo": name, "horizonte": horizon,
+                                             "historia": history, "entradas": source,
+                                             "proceso": process or "(todos)",
+                                             "criterio": criterio,
+                                             "perdida": study.best_value,
+                                             "n_variables": len(columns) if columns else 0,
+                                             **settings, **params})
+                                logger.info("%s: mejor pérdida=%.4f", tuning.study_name(
+                                    name, horizon, history, source, process, criterio),
+                                    study.best_value)
 
-        table = pd.DataFrame(rows).sort_values(["horizonte", "wmape"]).reset_index(drop=True)
+        table = pd.DataFrame(rows).sort_values(["horizonte", "perdida"]).reset_index(drop=True)
         print(table.to_string(index=False))
         MODELS_DIR.mkdir(parents=True, exist_ok=True)
         destino = MODELS_DIR / "tuning_results.csv"

@@ -341,15 +341,20 @@ class LightGBM(_Tabular):
     name = "lightgbm"
 
     def _estimator(self):
+        objective = self.params.get("objective", "l1" if self.loss == "l1" else "l2")
+        propios = ({"tweedie_variance_power": self.params.get("tweedie_variance_power", 1.5)}
+                   if objective == "tweedie" else {})
+
         return LGBMRegressor(
-            objective="l1" if self.loss == "l1" else "l2",
+            objective=objective,
             n_estimators=self.params.get("n_estimators", 400),
             learning_rate=self.params.get("learning_rate", 0.05),
             num_leaves=self.params.get("num_leaves", 31),
             min_child_samples=self.params.get("min_child_samples", 20),
             subsample=self.params.get("subsample", 0.9),
             colsample_bytree=self.params.get("colsample_bytree", 0.9),
-            random_state=SEED, n_jobs=-1, verbose=-1,
+            reg_lambda=self.params.get("reg_lambda", 0.0),
+            random_state=SEED, n_jobs=-1, verbose=-1, **propios,
         )
 
 

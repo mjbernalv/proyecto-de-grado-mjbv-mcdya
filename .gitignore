@@ -81,6 +81,7 @@ notes/
 # el paquete src/models/, que sí debe versionarse.
 /models/
 /mlruns.db
+/mlruns_dl.db
 /mlruns/
 /mlartifacts/
 /.mlflow-tmp/

@@ -3,7 +3,7 @@ Métricas de error, siempre en unidades originales.
 """
 from __future__ import annotations
 
-from src.models.config import PROCESS, TARGET
+from src.models.config import PERIOD, PROCESS, SEASON, TARGET
 import pandas as pd
 import numpy as np
 
@@ -56,7 +56,72 @@ def bias(y: np.ndarray, yhat: np.ndarray) -> float:
     return float(np.sum(yhat - y) / max(np.sum(np.abs(y)), EPS))
 
 
-METRICS = {"wmape": wmape, "mape": mape, "smape": smape, "mae": mae, "rmse": rmse, "bias": bias}
+def r2(y: np.ndarray, yhat: np.ndarray) -> float:
+    """
+    Coeficiente de determinación: 1 − SSE/SST.
+    """
+    y = np.asarray(y, dtype=float)
+    residual = float(np.sum((y - np.asarray(yhat, dtype=float)) ** 2))
+    total = float(np.sum((y - y.mean()) ** 2))
+    return 1.0 - residual / max(total, EPS)
+
+
+def seasonal_naive_scale(train: pd.DataFrame, season: int = SEASON) -> float:
+    """
+    Error absoluto medio del naive estacional en entrenamiento: el denominador del MASE.
+    """
+    diferencias = (train.sort_values([PROCESS, PERIOD])
+                   .groupby(PROCESS, observed=True)[TARGET]
+                   .diff(season).abs())
+    return float(diferencias.mean())
+
+
+def mase(y: np.ndarray, yhat: np.ndarray, scale: float) -> float:
+    """
+    MASE: error absoluto medio en unidades del naive estacional.
+    """
+    return float(np.mean(np.abs(y - yhat)) / max(scale, EPS))
+
+
+def diebold_mariano(y, pred_a, pred_b, power: int = 1) -> dict:
+    """
+    Prueba de Diebold-Mariano: ¿la diferencia entre dos pronósticos es distinguible del ruido?
+    """
+    from scipy import stats
+
+    y = np.asarray(y, dtype=float)
+    perdida = np.abs(y - np.asarray(pred_a, dtype=float)) ** power
+    perdida_b = np.abs(y - np.asarray(pred_b, dtype=float)) ** power
+
+    diferencia = perdida - perdida_b
+    n = len(diferencia)
+    media = float(np.mean(diferencia))
+
+    rezagos = int(np.floor(n ** (1 / 3)))
+    varianza = float(np.var(diferencia, ddof=0))
+    for rezago in range(1, rezagos + 1):
+        covarianza = float(np.cov(diferencia[rezago:], diferencia[:-rezago], ddof=0)[0, 1])
+        varianza += 2 * (1 - rezago / (rezagos + 1)) * covarianza
+
+    if varianza <= 0 or n < 8:
+        return {"estadistico": np.nan, "p_valor": np.nan, "diferencia_media": media,
+                "mejor": "a" if media < 0 else "b"}
+
+    estadistico = media / np.sqrt(varianza / n)
+    return {"estadistico": float(estadistico),
+            "p_valor": float(2 * (1 - stats.norm.cdf(abs(estadistico)))),
+            "diferencia_media": media,
+            "mejor": "a" if media < 0 else "b"}
+
+
+METRICS = {"wmape": wmape, "mape": mape, "smape": smape, "mae": mae, "rmse": rmse,
+           "bias": bias, "r2": r2}
+
+SELECTION_LOSSES = {
+    "wmape": wmape,
+    "mae": mae,
+    "r2": lambda y, yhat: 1.0 - r2(y, yhat),
+}
 
 
 def evaluate(y, yhat) -> dict[str, float]:

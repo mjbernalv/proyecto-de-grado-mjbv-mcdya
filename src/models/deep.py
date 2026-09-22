@@ -4,6 +4,7 @@ Modelos de aprendizaje profundo, sobre `neuralforecast`. Incluye:
     - LSTM y GRU: arquitecturas recurrentes.
     - NBEATS y NHITS: bloques de proyección con residuos.
     - TFT y Transformer: arquitecturas basadas en atención.
+    - PatchTST: atención sobre parches de la serie, no sobre semanas sueltas.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ import xgboost   # noqa: F401
 
 from neuralforecast import NeuralForecast
 from neuralforecast.models import (
-    GRU, LSTM, MLP, NBEATS, NHITS, TFT, VanillaTransformer
+    GRU, LSTM, MLP, NBEATS, NHITS, PatchTST, TFT, VanillaTransformer
 )
 from src.models import features as matrix
 from functools import partial
@@ -230,6 +231,16 @@ class TransformerForecaster(_Deep):
     DEFAULTS = {"hidden_size": 64, "n_head": 4, "dropout": 0.1}
 
 
+class PatchTSTForecaster(_Deep):
+    """
+    PatchTST: la ventana se parte en **parches** y cada parche es un token de la atención.
+    """
+    name = "patchtst"
+    ARCHITECTURE = PatchTST
+    DEFAULTS = {"patch_len": 8, "stride": 4, "encoder_layers": 3, "n_heads": 4,
+                "hidden_size": 128, "dropout": 0.1, "revin": True}
+
+
 BUILDERS = {
     "mlp": MLPForecaster,
     "lstm": LSTMForecaster,
@@ -238,6 +249,7 @@ BUILDERS = {
     "nhits": NHITSForecaster,
     "tft": TFTForecaster,
     "transformer": TransformerForecaster,
+    "patchtst": PatchTSTForecaster,
 }
 
 DEEP = dict(BUILDERS)

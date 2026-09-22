@@ -7,6 +7,7 @@ from src.models.config import (
     CORRELATION_THRESHOLD, MANDATORY_GROUPS, MIN_FEATURES, TARGET, TOGGLEABLE_GROUPS,
 )
 from src.models import features
+from src.models import metrics
 import pandas as pd
 import numpy as np
 import re
@@ -95,6 +96,51 @@ def top_k_by_importance(importance: pd.Series, k: int) -> list[str]:
     """
     ranked = importance[importance > 0].sort_values(ascending=False)
     return ranked.head(k).index.tolist()
+
+
+def permutation_importance(model, valid: pd.DataFrame, columns: list[str],
+                           repeats: int = 5, seed: int = 42) -> pd.DataFrame:
+    """
+    Importancia por permutación, medida **sobre validación** y en WMAPE.
+    """
+    rng = np.random.default_rng(seed)
+    observado = valid[TARGET].to_numpy(dtype=float)
+    base = metrics.wmape(observado, model.predict(valid))
+
+    filas = []
+    for column in columns:
+        perdidas = []
+        for _ in range(repeats):
+            alterado = valid.copy()
+            alterado[column] = rng.permutation(alterado[column].to_numpy())
+            perdidas.append(metrics.wmape(observado, model.predict(alterado)) - base)
+        filas.append({"variable": column, "aumento_wmape": float(np.mean(perdidas)),
+                      "desviacion": float(np.std(perdidas))})
+
+    return (pd.DataFrame(filas).sort_values("aumento_wmape", ascending=False)
+            .reset_index(drop=True))
+
+
+def null_importance(fit_importance, train: pd.DataFrame, columns: list[str],
+                    runs: int = 20, seed: int = 42) -> pd.DataFrame:
+    """
+    Importancia nula: contrasta la importancia real contra la que se obtiene con el objetivo permutado.
+    """
+    rng = np.random.default_rng(seed)
+    real = fit_importance(train).reindex(columns).fillna(0.0)
+
+    nulas = []
+    for _ in range(runs):
+        barajado = train.assign(**{TARGET: rng.permutation(train[TARGET].to_numpy())})
+        nulas.append(fit_importance(barajado).reindex(columns).fillna(0.0))
+    nulas = pd.concat(nulas, axis=1)
+
+    umbral = nulas.quantile(0.75, axis=1)
+    puntaje = np.log((1 + real) / (1 + umbral))
+
+    return (pd.DataFrame({"variable": columns, "importancia_real": real.to_numpy(),
+                          "nula_p75": umbral.to_numpy(), "puntaje": puntaje.to_numpy()})
+            .sort_values("puntaje", ascending=False).reset_index(drop=True))
 
 
 # Orquestación

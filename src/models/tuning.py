@@ -18,9 +18,7 @@ import optuna
 
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 
-# Valor de un trial que falla: alto pero finito. Un infinito envenenaría al muestreador.
 FAILED = 1e6
-
 
 def _network(trial) -> dict:
     """Lo común a todas las redes: ventana deslizante y tasa de aprendizaje."""
@@ -62,12 +60,13 @@ SPACES = {
         "reg_lambda": trial.suggest_float("reg_lambda", 1e-2, 10.0, log=True),
     },
     "lightgbm": lambda trial: {
-        "n_estimators": trial.suggest_int("n_estimators", 200, 800, step=100),
-        "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
-        "num_leaves": trial.suggest_int("num_leaves", 8, 128, log=True),
-        "min_child_samples": trial.suggest_int("min_child_samples", 5, 60),
-        "subsample": trial.suggest_float("subsample", 0.6, 1.0),
-        "colsample_bytree": trial.suggest_float("colsample_bytree", 0.6, 1.0),
+        "n_estimators": trial.suggest_int("n_estimators", 200, 1200, step=100),
+        "learning_rate": trial.suggest_float("learning_rate", 0.005, 0.3, log=True),
+        "num_leaves": trial.suggest_int("num_leaves", 4, 128, log=True),
+        "min_child_samples": trial.suggest_int("min_child_samples", 5, 80),
+        "subsample": trial.suggest_float("subsample", 0.5, 1.0),
+        "colsample_bytree": trial.suggest_float("colsample_bytree", 0.4, 1.0),
+        "reg_lambda": trial.suggest_float("reg_lambda", 1e-3, 30.0, log=True),
     },
 
     # Prophet
@@ -98,6 +97,19 @@ SPACES = {
         "dropout": trial.suggest_float("dropout", 0.0, 0.4),
         **_network(trial),
     },
+    "patchtst": lambda trial: {
+        "patch_len": trial.suggest_categorical("patch_len", [4, 8, 13, 26]),
+        "stride": trial.suggest_categorical("stride", [2, 4, 8, 13]),
+        "encoder_layers": trial.suggest_int("encoder_layers", 1, 4),
+        "n_heads": trial.suggest_categorical("n_heads", [2, 4, 8]),
+        "hidden_size": trial.suggest_categorical("hidden_size", [64, 128, 256]),
+        "dropout": trial.suggest_float("dropout", 0.0, 0.4),
+        **_network(trial),
+    },
+    "hibrido_sarima_lstm": lambda trial: _recurrent(trial),
+    "hibrido_sarima_gru": lambda trial: _recurrent(trial),
+    "hibrido_sarimax_lstm": lambda trial: _recurrent(trial),
+    "hibrido_ses_lstm": lambda trial: _recurrent(trial),
 }
 
 # Los árboles son los únicos que exponen una importancia de ganancia utilizable como ranking.
@@ -118,6 +130,9 @@ def _ensure_storage() -> None:
 def base_name(name: str) -> str:
     """
     Nombre del modelo sin el sufijo de variante: `lightgbm_process` -> `lightgbm`.
+
+    Los híbridos conservan su nombre completo: su espacio de búsqueda es el del componente no
+    lineal, y cuál es depende de la combinación.
     """
     for suffix in ("_process", "_recursive"):
         if name.endswith(suffix):
@@ -175,23 +190,44 @@ def _restrict_by_importance(name: str, horizon: int, train: pd.DataFrame, column
                             params: dict, settings: dict, k: int) -> list[str]:
     """
     Capa 3: las `k` columnas de mayor importancia según un ajuste sobre `train`.
+
+    El ranking se calcula **sin comprimir** aunque el trial haya pedido componentes: con
+    `components > 0` el bloque de drivers se sustituye por `driver_pc_1..N`, que son columnas
+    derivadas dentro de `_design` y no existen en el marco. Las dos capas se componen en orden
+    —primero se eligen columnas reales, después se comprime lo que quede— en vez de competir por
+    el mismo vocabulario.
     """
     if k >= len(columns):
         return columns
 
-    model = run.build(name, horizon, features=columns, **settings, **params).fit(train)
+    sin_comprimir = {**settings, "components": 0}
+    model = run.build(name, horizon, features=columns, **sin_comprimir, **params).fit(train)
     importance = model.importance().drop(list(PROCESSES), errors="ignore")
-    return selection.top_k_by_importance(importance, k) or columns
+
+    # Red de seguridad: solo sobreviven nombres que de verdad están en el marco.
+    disponibles = set(columns)
+    elegidas = [c for c in selection.top_k_by_importance(importance, k) if c in disponibles]
+    return elegidas or columns
 
 
 # Puntuación
 def score(name: str, horizon: int, params: dict, features: list[str] | None = None,
           frame: pd.DataFrame | None = None, n_splits: int = N_SPLITS, *,
           start: str | None = None, cuts: tuple | None = None,
-          settings: dict | None = None, folds: list | None = None, trial=None) -> float:
+          settings: dict | None = None, folds: list | None = None, trial=None,
+          metric: str = "wmape") -> float:
     """
-    WMAPE medio de los pliegues de validación para una configuración concreta.
+    Pérdida media de los pliegues de validación para una configuración concreta.
+
+    `metric` elige el criterio de búsqueda entre los de `metrics.SELECTION_LOSSES`, siempre
+    expresado como pérdida a minimizar. Con `r2` se minimiza `1 − R²`, que penaliza los errores
+    grandes mucho más que WMAPE; `mae` ordena casi igual que `wmape` y difiere solo por cómo se
+    promedian los pliegues.
     """
+    if metric not in metrics.SELECTION_LOSSES:
+        raise KeyError(f"Criterio '{metric}' desconocido. "
+                       f"Disponibles: {list(metrics.SELECTION_LOSSES)}.")
+    perdida = metrics.SELECTION_LOSSES[metric]
     frame = data.build(horizon) if frame is None else frame
     folds = splits.cv_folds(frame, n_splits, start=start, cuts=cuts) if folds is None else folds
 
@@ -208,7 +244,7 @@ def score(name: str, horizon: int, params: dict, features: list[str] | None = No
     errors = []
     for index, (train, valid) in enumerate(folds, start=1):
         model = run.build(name, horizon, start, **extra, **params).fit(train)
-        errors.append(metrics.wmape(valid[TARGET].to_numpy(dtype=float), model.predict(valid)))
+        errors.append(perdida(valid[TARGET].to_numpy(dtype=float), model.predict(valid)))
 
         if trial is not None:
             trial.report(float(np.mean(errors)), step=index)
@@ -220,18 +256,24 @@ def score(name: str, horizon: int, params: dict, features: list[str] | None = No
 
 # Estudio
 def study_name(name: str, horizon: int, history: str, inputs: str,
-               process: str | None = None) -> str:
+               process: str | None = None, metric: str = "wmape") -> str:
     """
     Identificador del estudio, que también es su llave en el almacenamiento de Optuna.
+
+    El criterio de búsqueda entra en el nombre: estudios que optimizan cosas distintas no son el
+    mismo estudio y no deben compartir historia. `wmape` no lo añade, para no invalidar los
+    estudios ya guardados.
     """
     suffix = "" if process is None else "-" + process.split(". ")[-1].lower()
+    suffix += "" if metric == "wmape" else f"-{metric}"
     return f"{name}-h{horizon}-{history}-{inputs}{suffix}"
 
 
 def tune(name: str, horizon: int = 1, n_trials: int = N_TRIALS,
          frame: pd.DataFrame | None = None, n_splits: int = N_SPLITS, *,
          history: str = "completa", inputs: str = "panel", process: str | None = None,
-         log: bool = True, log_trials: bool = True, persist: bool = True):
+         metric: str = "wmape", log: bool = True, log_trials: bool = True,
+         persist: bool = True):
     """
     Busca hiperparámetros, variables, preprocesamiento y escala. Devuelve el estudio.
     """
@@ -302,14 +344,15 @@ def tune(name: str, horizon: int = 1, n_trials: int = N_TRIALS,
 
         try:
             return score(name, horizon, params, chosen, frame, n_splits,
-                         start=start, cuts=cuts, settings=settings, folds=folds, trial=trial)
+                         start=start, cuts=cuts, settings=settings, folds=folds, trial=trial,
+                         metric=metric)
         except optuna.TrialPruned:
             raise
         except Exception as error:      # un trial que revienta no debe tumbar el estudio
             logger.error("trial %s de %s falló: %s", trial.number, name, error)
             return FAILED
 
-    identifier = study_name(name, horizon, history, inputs, process)
+    identifier = study_name(name, horizon, history, inputs, process, metric)
     if persist:
         _ensure_storage()
 
@@ -326,17 +369,18 @@ def tune(name: str, horizon: int = 1, n_trials: int = N_TRIALS,
     study.set_user_attr("historia", history)
     study.set_user_attr("entradas", inputs)
     study.set_user_attr("proceso", process or "(todos)")
+    study.set_user_attr("criterio", metric)
     study.set_user_attr("n_candidatas", len(candidates))
 
     study.optimize(objective, n_trials=n_trials)
 
     if log:
-        _log_study(study, name, horizon, history, inputs, log_trials, process)
+        _log_study(study, name, horizon, history, inputs, log_trials, process, metric)
     return study
 
 
 def _log_study(study, name: str, horizon: int, history: str, inputs: str,
-               log_trials: bool, process: str | None = None) -> None:
+               log_trials: bool, process: str | None = None, metric: str = "wmape") -> None:
     """
     Corrida padre con la mejor configuración y una hija por trial.
     """
@@ -345,7 +389,7 @@ def _log_study(study, name: str, horizon: int, history: str, inputs: str,
 
     tags = {"modelo": name, "horizonte": horizon, "familia": run.family(name),
             "historia": history, "entradas": inputs, "tipo": "tuning",
-            "proceso": process or "(todos)"}
+            "proceso": process or "(todos)", "criterio": metric}
     parent = {"n_trials": len(study.trials),
               "n_variables": len(chosen) if chosen else 0,
               "grupos_activos": study.best_trial.user_attrs.get("grupos_activos", "-"),
@@ -354,7 +398,7 @@ def _log_study(study, name: str, horizon: int, history: str, inputs: str,
               **{f"pre_{key}": value for key, value in settings.items()},
               **{f"best_{key}": value for key, value in params.items()}}
 
-    with tracking.run(f"tune-{study_name(name, horizon, history, inputs, process)}",
+    with tracking.run(f"tune-{study_name(name, horizon, history, inputs, process, metric)}",
                       tags=tags, params=parent):
         tracking.log_metrics({"wmape": study.best_value}, prefix="cv_")
         if log_trials:
@@ -363,6 +407,56 @@ def _log_study(study, name: str, horizon: int, history: str, inputs: str,
                     continue
                 with tracking.run(f"trial-{trial.number}", nested=True, tags=tags):
                     tracking.log_metrics({"wmape": trial.value}, prefix="cv_")
+
+
+def clean_study(name: str, storage: str | None = None):
+    """
+    Reconstruye un estudio conservando solo los ensayos que no fallaron.
+
+    Un ensayo que revienta se registra con `FAILED = 1e6` para no envenenar al muestreador con
+    un infinito. Pero si los fallos se concentran en una región del espacio —por ejemplo, todos
+    los que activaban una opción que estaba rota— el TPE aprende justo la lección contraria: que
+    esa región es catastrófica. Tras arreglar la causa hay que quitar esas observaciones, o la
+    búsqueda seguirá evitando lo que ya funciona.
+
+    Conserva los ensayos buenos con su historia, así que no se pierde el presupuesto ya gastado.
+    """
+    storage = storage or env.OPTUNA_STORAGE
+
+    antiguo = optuna.load_study(study_name=name, storage=storage)
+    buenos = [trial for trial in antiguo.trials
+              if trial.value is not None and trial.value < FAILED]
+    atributos = dict(antiguo.user_attrs)
+    descartados = len(antiguo.trials) - len(buenos)
+
+    optuna.delete_study(study_name=name, storage=storage)
+    nuevo = optuna.create_study(
+        study_name=name, storage=storage, direction="minimize",
+        sampler=optuna.samplers.TPESampler(seed=SEED),
+        pruner=optuna.pruners.MedianPruner(n_warmup_steps=2),
+    )
+    nuevo.add_trials(buenos)
+    for clave, valor in atributos.items():
+        nuevo.set_user_attr(clave, valor)
+
+    logger.info("%s: %d ensayos conservados, %d descartados", name, len(buenos), descartados)
+    return nuevo
+
+
+def clean_all_studies(storage: str | None = None) -> pd.DataFrame:
+    """
+    Limpia todos los estudios del almacenamiento y resume qué se descartó en cada uno.
+    """
+    storage = storage or env.OPTUNA_STORAGE
+
+    filas = []
+    for resumen in optuna.get_all_study_summaries(storage):
+        antes = len(optuna.load_study(study_name=resumen.study_name, storage=storage).trials)
+        estudio = clean_study(resumen.study_name, storage)
+        filas.append({"estudio": resumen.study_name, "antes": antes,
+                      "conservados": len(estudio.trials), "descartados": antes - len(estudio.trials),
+                      "mejor": estudio.best_value if estudio.trials else float("nan")})
+    return pd.DataFrame(filas)
 
 
 def best(study) -> tuple[dict, list[str] | None, dict]:

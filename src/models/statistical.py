@@ -65,6 +65,16 @@ class _Univariate(BaseForecaster):
         """
         self._train = train
 
+    def fitted(self, train: pd.DataFrame) -> np.ndarray:
+        """
+        Predicciones a un paso **dentro de la muestra, alineadas con las filas de `train`.
+        """
+        raise NotImplementedError(
+            f"{self.name}: no expone valores ajustados dentro de muestra, así que no puede ser "
+            "el componente lineal de un híbrido. Use `sarima`, `sarimax` o una variante de "
+            "suavizamiento exponencial."
+        )
+
     def _origin(self, y: pd.Series) -> int:
         """
         Posición del primer origen de pronóstico dentro de `y`: recorta las últimas
@@ -129,6 +139,15 @@ class ExponentialSmoothing(_Univariate):
             self._selected[process] = self._select(
                 y.iloc[:self._origin(y)], self.CONFIGS[self.variant], self.season
             )
+
+    def fitted(self, train: pd.DataFrame) -> np.ndarray:
+        predictions = {}
+        for process in PROCESSES:
+            y = self.series(train, process)
+            config, params = self._selected[process]
+            results = self._model(y, config, self.season).smooth(params)
+            predictions[process] = pd.Series(np.asarray(results.fittedvalues), index=y.index)
+        return self._align(predictions, train)
 
     def _predict(self, future: pd.DataFrame) -> np.ndarray:
         predictions = {}
@@ -266,6 +285,15 @@ class Sarima(_Univariate):
             self._params[process] = self._model(
                 y.iloc[:origin], self._slice(exog, 0, origin), order, seasonal_order
             ).fit(disp=False).params
+
+    def fitted(self, train: pd.DataFrame) -> np.ndarray:
+        predictions = {}
+        for process in PROCESSES:
+            y, exog = self._exog_for(self.series(train, process), process)
+            order, seasonal_order = self._orders[process]
+            results = self._model(y, exog, order, seasonal_order).filter(self._params[process])
+            predictions[process] = pd.Series(np.asarray(results.fittedvalues), index=y.index)
+        return self._align(predictions, train)
 
     def _predict(self, future: pd.DataFrame) -> np.ndarray:
         predictions = {}
