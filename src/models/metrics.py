@@ -83,21 +83,15 @@ def mase(y: np.ndarray, yhat: np.ndarray, scale: float) -> float:
     return float(np.mean(np.abs(y - yhat)) / max(scale, EPS))
 
 
-def diebold_mariano(y, pred_a, pred_b, power: int = 1) -> dict:
+def _hac_test(diferencia: np.ndarray, rezagos: int) -> dict:
     """
-    Prueba de Diebold-Mariano: ¿la diferencia entre dos pronósticos es distinguible del ruido?
+    Contraste de media cero con varianza de largo plazo de Newey-West (pesos de Bartlett).
     """
     from scipy import stats
 
-    y = np.asarray(y, dtype=float)
-    perdida = np.abs(y - np.asarray(pred_a, dtype=float)) ** power
-    perdida_b = np.abs(y - np.asarray(pred_b, dtype=float)) ** power
-
-    diferencia = perdida - perdida_b
     n = len(diferencia)
     media = float(np.mean(diferencia))
 
-    rezagos = int(np.floor(n ** (1 / 3)))
     varianza = float(np.var(diferencia, ddof=0))
     for rezago in range(1, rezagos + 1):
         covarianza = float(np.cov(diferencia[rezago:], diferencia[:-rezago], ddof=0)[0, 1])
@@ -112,6 +106,35 @@ def diebold_mariano(y, pred_a, pred_b, power: int = 1) -> dict:
             "p_valor": float(2 * (1 - stats.norm.cdf(abs(estadistico)))),
             "diferencia_media": media,
             "mejor": "a" if media < 0 else "b"}
+
+
+def diebold_mariano(y, pred_a, pred_b, power: int = 1) -> dict:
+    """
+    Prueba de Diebold-Mariano: ¿la diferencia entre dos pronósticos es distinguible del ruido?
+    """
+    y = np.asarray(y, dtype=float)
+    perdida = np.abs(y - np.asarray(pred_a, dtype=float)) ** power
+    perdida_b = np.abs(y - np.asarray(pred_b, dtype=float)) ** power
+
+    diferencia = perdida - perdida_b
+    return _hac_test(diferencia, int(np.floor(len(diferencia) ** (1 / 3))))
+
+
+def diebold_mariano_weekly(frame_a: pd.DataFrame, frame_b: pd.DataFrame, horizon: int,
+                           power: int = 1) -> dict:
+    """
+    Diebold-Mariano sobre la serie **semanal** de la diferencia de pérdidas, entre procesos.
+    """
+    llaves = [PERIOD, PROCESS]
+    cruce = frame_a[[*llaves, TARGET, "pred"]].merge(
+        frame_b[[*llaves, "pred"]], on=llaves, suffixes=("_a", "_b"), validate="one_to_one")
+    if len(cruce) != len(frame_a):
+        raise ValueError("Los dos pronósticos no cubren las mismas filas.")
+
+    diferencia = ((cruce[TARGET] - cruce["pred_a"]).abs() ** power
+                  - (cruce[TARGET] - cruce["pred_b"]).abs() ** power)
+    semanal = diferencia.groupby(cruce[PERIOD]).mean().sort_index().to_numpy()
+    return _hac_test(semanal, max(int(np.floor(len(semanal) ** (1 / 3))), horizon - 1))
 
 
 METRICS = {"wmape": wmape, "mape": mape, "smape": smape, "mae": mae, "rmse": rmse,

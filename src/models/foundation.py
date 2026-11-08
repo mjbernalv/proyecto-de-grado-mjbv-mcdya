@@ -1,6 +1,6 @@
 """
-Modelo fundacional preentrenado: Chronos-Bolt (Amazon), en modo cero-disparo o ajustado por
-fine-tuning sobre las cuatro series semanales del banco.
+Modelo fundacional preentrenado: 
+- Chronos-Bolt (Amazon), en modo cero-disparo o ajustado por fine-tuning sobre las cuatro series semanales del banco.
 """
 from __future__ import annotations
 

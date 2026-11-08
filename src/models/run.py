@@ -1,21 +1,5 @@
 """
 Orquestación del banco de modelos y CLI (`uv run models ...`).
-    uv run models splits                 imprime la partición y los pliegues
-    uv run models baselines              valida todos los baselines y registra en MLflow
-    uv run models statistical            valida los modelos estadísticos
-    uv run models ml                     valida los modelos de aprendizaje automático
-    uv run models deep                   valida las redes de aprendizaje profundo
-    uv run models foundation             valida los modelos fundacionales preentrenados
-    uv run models hybrid                 valida los híbridos lineal + no lineal
-    uv run models ensemble               valida los ensambles de varios modelos
-    uv run models baselines --test       añade la evaluación sobre el bloque de prueba
-    uv run models statistical --history completa 2023
-                                         corre el mismo banco con toda la historia y recortado
-    uv run models ml --inputs panel matriz
-                                         el panel (5 variables) frente a la matriz (175)
-    uv run models tune --models lightgbm --horizons 1 --inputs matriz
-                                         Optuna: hiperparámetros, variables y transformación
-    uv run models report                 tabla comparativa leída de MLflow
 
 Tres ejes de experimento, todos con las mismas ventanas de evaluación:
     historia   desde cuándo se entrena     (`completa` | `2023`)
@@ -29,11 +13,11 @@ from src.models.config import (
     PROCESSES, SPLIT_RATIOS, START_DATES, TARGET
 )
 from src.models import (
-    baselines, data, deep, ensemble, features, foundation, hybrid, metrics, ml, selection,
-    splits, statistical, tracking
+    data, deep, baseline, ensemble, features, foundation, hybrid, metrics, 
+    ml, selection, splits, statistical, tracking
 )
 from src.models.statistical import STATISTICAL
-from src.models.baselines import BASELINES
+from src.models.baseline import BASELINE
 from src.models.ensemble import ENSEMBLES
 from src.models.base import BaseForecaster
 from src.config.logger import logger
@@ -44,7 +28,7 @@ from src.models.ml import ML
 import pandas as pd
 import argparse
 
-MODELS = {**BASELINES, **STATISTICAL, **ML, **DEEP, **FOUNDATION, **HYBRID, **ENSEMBLES}
+MODELS = {**BASELINE, **STATISTICAL, **ML, **DEEP, **FOUNDATION, **HYBRID, **ENSEMBLES}
 
 
 def build(name: str, horizon: int, start: str | None = None, **params) -> BaseForecaster:
@@ -52,8 +36,8 @@ def build(name: str, horizon: int, start: str | None = None, **params) -> BaseFo
     Instancia el modelo que corresponda al nombre, sin ajustar.
     """
     params = {**params, "start": start}
-    if name in BASELINES:
-        return baselines.build(name, horizon, **params)
+    if name in BASELINE:
+        return baseline.build(name, horizon, **params)
     if name in STATISTICAL:
         return statistical.build(name, horizon, **params)
     if name in ML:
@@ -78,7 +62,7 @@ def predict(name: str, train: pd.DataFrame, future: pd.DataFrame, horizon: int,
 
 
 def family(name: str) -> str:
-    if name in BASELINES:
+    if name in BASELINE:
         return "baseline"
     if name in STATISTICAL:
         return "statistical"
@@ -139,7 +123,7 @@ def check_inputs(names, inputs: str) -> None:
                   if name not in ML and name not in DEEP and name not in FOUNDATION]
     if unsupported:
         raise ValueError(
-            f"{unsupported} no consumen una matriz de diseño directamente: los baselines y los "
+            f"{unsupported} no consumen una matriz de diseño directamente: el baseline y los "
             "estadísticos trabajan sobre la serie, y los híbridos y ensambles resuelven las "
             "entradas de cada componente por su cuenta. Córralos con --inputs panel."
         )
@@ -258,7 +242,7 @@ def run_models(horizons=HORIZONS, models=None, *, n_splits: int = N_SPLITS,
     """
     Valida cada modelo en cada horizonte y devuelve la tabla comparativa.
     """
-    models = list(models or BASELINES)
+    models = list(models or BASELINE)
     check_inputs(models, inputs)
     start = history_start(history)
     params = params or {}
@@ -409,7 +393,7 @@ def main() -> None:
     show.add_argument("--inputs", choices=list(INPUTS), default="panel",
                       help="Panel o matriz de características.")
 
-    for command, familia in (("baselines", BASELINES), ("statistical", STATISTICAL),
+    for command, familia in (("baseline", BASELINE), ("statistical", STATISTICAL),
                              ("ml", ML), ("deep", DEEP), ("foundation", FOUNDATION),
                              ("hybrid", HYBRID), ("ensemble", ENSEMBLES)):
         bench = commands.add_parser(command, help=f"Valida {command} y registra en MLflow.")
@@ -448,7 +432,7 @@ def main() -> None:
         print(splits.describe(frame, start=history_start(args.history),
                               cuts=cuts).to_string(index=False))
 
-    elif args.command in ("baselines", "statistical", "ml", "deep", "foundation",
+    elif args.command in ("baseline", "statistical", "ml", "deep", "foundation",
                          "hybrid", "ensemble"):
         sources = getattr(args, "inputs", ["panel"])
         tables = [run_histories(args.horizons, args.models, args.history,

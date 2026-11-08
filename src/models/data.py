@@ -1,5 +1,5 @@
 """
-Carga del panel semanal y construcción de las entradas de los baselines.
+Carga del panel semanal y construcción de las entradas del baseline.
 """
 from __future__ import annotations
 

@@ -130,9 +130,6 @@ def _ensure_storage() -> None:
 def base_name(name: str) -> str:
     """
     Nombre del modelo sin el sufijo de variante: `lightgbm_process` -> `lightgbm`.
-
-    Los híbridos conservan su nombre completo: su espacio de búsqueda es el del componente no
-    lineal, y cuál es depende de la combinación.
     """
     for suffix in ("_process", "_recursive"):
         if name.endswith(suffix):
@@ -190,12 +187,6 @@ def _restrict_by_importance(name: str, horizon: int, train: pd.DataFrame, column
                             params: dict, settings: dict, k: int) -> list[str]:
     """
     Capa 3: las `k` columnas de mayor importancia según un ajuste sobre `train`.
-
-    El ranking se calcula **sin comprimir** aunque el trial haya pedido componentes: con
-    `components > 0` el bloque de drivers se sustituye por `driver_pc_1..N`, que son columnas
-    derivadas dentro de `_design` y no existen en el marco. Las dos capas se componen en orden
-    —primero se eligen columnas reales, después se comprime lo que quede— en vez de competir por
-    el mismo vocabulario.
     """
     if k >= len(columns):
         return columns
@@ -218,11 +209,6 @@ def score(name: str, horizon: int, params: dict, features: list[str] | None = No
           metric: str = "wmape") -> float:
     """
     Pérdida media de los pliegues de validación para una configuración concreta.
-
-    `metric` elige el criterio de búsqueda entre los de `metrics.SELECTION_LOSSES`, siempre
-    expresado como pérdida a minimizar. Con `r2` se minimiza `1 − R²`, que penaliza los errores
-    grandes mucho más que WMAPE; `mae` ordena casi igual que `wmape` y difiere solo por cómo se
-    promedian los pliegues.
     """
     if metric not in metrics.SELECTION_LOSSES:
         raise KeyError(f"Criterio '{metric}' desconocido. "
@@ -259,10 +245,6 @@ def study_name(name: str, horizon: int, history: str, inputs: str,
                process: str | None = None, metric: str = "wmape") -> str:
     """
     Identificador del estudio, que también es su llave en el almacenamiento de Optuna.
-
-    El criterio de búsqueda entra en el nombre: estudios que optimizan cosas distintas no son el
-    mismo estudio y no deben compartir historia. `wmape` no lo añade, para no invalidar los
-    estudios ya guardados.
     """
     suffix = "" if process is None else "-" + process.split(". ")[-1].lower()
     suffix += "" if metric == "wmape" else f"-{metric}"
@@ -379,6 +361,25 @@ def tune(name: str, horizon: int = 1, n_trials: int = N_TRIALS,
     return study
 
 
+def ensure(name: str, horizon: int = 1, n_trials: int = N_TRIALS, *, history: str = "completa",
+           inputs: str = "panel", process: str | None = None, metric: str = "wmape", **options):
+    """
+    Completa el estudio hasta `n_trials` ensayos, sin pasarse.
+    """
+    identifier = study_name(name, horizon, history, inputs, process, metric)
+    try:
+        study = optuna.load_study(study_name=identifier, storage=env.OPTUNA_STORAGE)
+    except KeyError:
+        study, done = None, 0
+    else:
+        done = sum(trial.state.is_finished() for trial in study.trials)
+
+    if done >= n_trials:
+        return study
+    return tune(name, horizon, n_trials - done, history=history, inputs=inputs,
+                process=process, metric=metric, **options)
+
+
 def _log_study(study, name: str, horizon: int, history: str, inputs: str,
                log_trials: bool, process: str | None = None, metric: str = "wmape") -> None:
     """
@@ -412,14 +413,6 @@ def _log_study(study, name: str, horizon: int, history: str, inputs: str,
 def clean_study(name: str, storage: str | None = None):
     """
     Reconstruye un estudio conservando solo los ensayos que no fallaron.
-
-    Un ensayo que revienta se registra con `FAILED = 1e6` para no envenenar al muestreador con
-    un infinito. Pero si los fallos se concentran en una región del espacio —por ejemplo, todos
-    los que activaban una opción que estaba rota— el TPE aprende justo la lección contraria: que
-    esa región es catastrófica. Tras arreglar la causa hay que quitar esas observaciones, o la
-    búsqueda seguirá evitando lo que ya funciona.
-
-    Conserva los ensayos buenos con su historia, así que no se pierde el presupuesto ya gastado.
     """
     storage = storage or env.OPTUNA_STORAGE
 

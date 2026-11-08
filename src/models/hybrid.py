@@ -11,10 +11,9 @@ Se encadenan:
 """
 from __future__ import annotations
 
-from src.models.config import PROCESS, TARGET
+from src.models.config import PERIOD, PROCESS, TARGET
 from src.models.base import BaseForecaster
 from functools import partial
-from src.models import run
 import pandas as pd
 import numpy as np
 
@@ -37,6 +36,7 @@ class Hybrid(BaseForecaster):
         """
         Instancia un modelo del banco por nombre.
         """
+        from src.models import run
 
         model = run.build(name, self.horizon, self.start)
         if signed:
@@ -75,7 +75,7 @@ class Hybrid(BaseForecaster):
         correction = np.asarray(
             self._residual_model.predict(self._residual_frame(future, linear)), dtype=float)
 
-        return future[[PROCESS, TARGET]].assign(
+        return future[[PERIOD, PROCESS, TARGET]].assign(
             lineal=linear, correccion=correction,
             hibrido=np.maximum(linear + correction, 0.0),
         )

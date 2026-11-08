@@ -30,11 +30,9 @@ HISTORY_STARTS: dict[str, str | None] = {
 
 N_SPLITS = 5         # pliegues de validación cruzada de origen móvil
 
-# Baselines
-MA_WINDOWS = (4, 8, 13)
-
 # Aprendizaje automático
 SEED = 42
+MA_WINDOWS = (4, 8, 13)
 FEATURES = ["lag_h", "lag_season"] + [f"moving_average_{w}" for w in MA_WINDOWS]
 N_TRIALS = 30        # ensayos de Optuna por modelo y horizonte
 
