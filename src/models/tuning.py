@@ -85,12 +85,6 @@ SPACES = {
     "gru": lambda trial: _recurrent(trial),
     "nbeats": lambda trial: _network(trial),
     "nhits": lambda trial: _network(trial),
-    "tft": lambda trial: {
-        "hidden_size": trial.suggest_categorical("hidden_size", [32, 64, 128]),
-        "n_head": trial.suggest_categorical("n_head", [2, 4]),
-        "dropout": trial.suggest_float("dropout", 0.0, 0.4),
-        **_network(trial),
-    },
     "transformer": lambda trial: {
         "hidden_size": trial.suggest_categorical("hidden_size", [32, 64, 128]),
         "n_head": trial.suggest_categorical("n_head", [2, 4]),

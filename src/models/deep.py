@@ -3,7 +3,7 @@ Modelos de aprendizaje profundo, sobre `neuralforecast`. Incluye:
     - MLP: perceptrón multicapa, la línea base de esta familia.
     - LSTM y GRU: arquitecturas recurrentes.
     - NBEATS y NHITS: bloques de proyección con residuos.
-    - TFT y Transformer: arquitecturas basadas en atención.
+    - Transformer: arquitectura basada en atención.
     - PatchTST: atención sobre parches de la serie, no sobre semanas sueltas.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ import xgboost   # noqa: F401
 
 from neuralforecast import NeuralForecast
 from neuralforecast.models import (
-    GRU, LSTM, MLP, NBEATS, NHITS, PatchTST, TFT, VanillaTransformer
+    GRU, LSTM, MLP, NBEATS, NHITS, PatchTST, VanillaTransformer
 )
 from src.models import features as matrix
 from functools import partial
@@ -29,6 +29,7 @@ import logging
 import warnings
 
 warnings.filterwarnings("ignore", category=UserWarning)
+warnings.filterwarnings("ignore", message=r".*isinstance\(treespec, LeafSpec\).*")
 logging.getLogger("pytorch_lightning").setLevel(logging.ERROR)
 logging.getLogger("lightning.pytorch").setLevel(logging.ERROR)
 
@@ -217,13 +218,6 @@ class NHITSForecaster(_Deep):
     DEFAULTS = {}
 
 
-class TFTForecaster(_Deep):
-    """Temporal Fusion Transformer: atención con selección de variables."""
-    name = "tft"
-    ARCHITECTURE = TFT
-    DEFAULTS = {"hidden_size": 64, "n_head": 4, "dropout": 0.1}
-
-
 class TransformerForecaster(_Deep):
     """Transformer clásico, con atención completa sobre la ventana."""
     name = "transformer"
@@ -247,7 +241,6 @@ BUILDERS = {
     "gru": GRUForecaster,
     "nbeats": NBEATSForecaster,
     "nhits": NHITSForecaster,
-    "tft": TFTForecaster,
     "transformer": TransformerForecaster,
     "patchtst": PatchTSTForecaster,
 }
